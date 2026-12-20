@@ -1,0 +1,60 @@
+
+name: Build pdlinux
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /usr/local/lib/android
+          sudo rm -rf /opt/ghc
+          sudo rm -rf /opt/hostedtoolcache
+          df -h
+
+      - name: Checkout pdlinux
+        uses: actions/checkout@v4
+        with:
+          repository: PureDarwin/pdlinux
+          ref: main
+          submodules: recursive
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            extra-substituters = https://hydra.lab004.dev
+            extra-trusted-public-keys = hydra.lab004.dev-1:gPXVaEarmWgIFDuqmpf+9gXetBCC9jxzkZg+CZ8cC+M=
+            accept-flake-config = true
+            max-jobs = 2
+            cores = 2
+
+      - name: Build full GUI image
+        run: |
+          nix build .#docker-image -L
+
+      - name: Export Docker image
+        run: |
+          set -o pipefail
+          ./result | gzip -1 > pdlinux-x86_64.tar.gz
+          sha256sum pdlinux-x86_64.tar.gz > SHA256SUMS
+
+      - name: Upload prebuilt image
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdlinux-x86_64
+          path: |
+            pdlinux-x86_64.tar.gz
+            SHA256SUMS
+          compression-level: 0
+          retention-days: 7
